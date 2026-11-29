@@ -117,6 +117,35 @@ def test_disk_fallback_is_explicitly_stale(monkeypatch):
     assert result.attrs["data_status"] == "stale"
 
 
+def test_explicit_catalog_refresh_bypasses_cache(monkeypatch):
+    import pandas as pd
+    import data_service as module
+
+    module.fetch_earthquake_data.clear()
+    calls = []
+    event = pd.DataFrame([{
+        "time": "2026-11-29T21:00:00",
+        "magnitude": 1.2,
+        "depth": 5.0,
+        "latitude": 40.83,
+        "longitude": 14.14,
+        "location": "Campi Flegrei",
+        "source": "INGV",
+    }])
+    for name in ("_fetch_ingv_raw", "_fetch_usgs_raw", "_fetch_emsc_raw", "_fetch_gossip_raw"):
+        monkeypatch.setattr(module, name, lambda: (calls.append(1), event.copy())[1])
+    monkeypatch.setattr(module, "_load_fallback", lambda: (pd.DataFrame(), False))
+    monkeypatch.setattr(module, "_save_fallback", lambda _frame: None)
+
+    module.fetch_earthquake_data()
+    module.fetch_earthquake_data()
+    assert len(calls) == 4
+
+    refreshed = module.refresh_earthquake_data()
+    assert len(calls) == 8
+    assert not refreshed.empty
+
+
 def test_risk_banner_does_not_claim_an_official_alert():
     tree = ast.parse((ROOT / "visualization.py").read_text())
     fn = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "_show_risk_banner")

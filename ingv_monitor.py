@@ -169,7 +169,10 @@ def _parse_ngl_lines(station: str, lines: list):
     """Parsing comune righe tenv3 NGL → dict risultato o None."""
     def dec_to_date(dy):
         yr = int(dy)
-        days = int((dy - yr) * 365.25)
+        # NGL exports decimal years rounded to ~6 places (~16 s precision).
+        # Compensate for truncation noise at midnight without rounding noon
+        # measurements into the following calendar day.
+        days = int((dy - yr) * 365.25 + 0.0002)
         return (datetime(yr, 1, 1) + timedelta(days=days)).strftime("%Y-%m-%d")
 
     records = []
@@ -1111,7 +1114,7 @@ GOSSIP_URLS = {
 }
 
 
-@st.cache_data(ttl=300, show_spinner=False)
+@st.cache_data(ttl=60, show_spinner=False)
 def fetch_gossip_fdsnws(area: str, lat: float, lon: float,
                          radius_km: float = 10, days: int = 7) -> list:
     """
@@ -1119,7 +1122,7 @@ def fetch_gossip_fdsnws(area: str, lat: float, lon: float,
     (stesso DB di GOSSIP — risposta testo piatta, 2-10 kB invece di 20 MB).
     Restituisce lista di dict con keys: time, magnitude, depth, latitude,
     longitude, location, event_id, link_gossip.
-    Cache 5 minuti.
+    Cache 1 minuto per la sezione quasi-live.
     """
     from datetime import timezone
     now = datetime.now(timezone.utc)

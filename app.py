@@ -83,6 +83,10 @@ st.set_page_config(
     }
 )
 
+# Refresh the open view periodically; area tabs load only their active feeds.
+from streamlit_autorefresh import st_autorefresh
+st_autorefresh(interval=900_000, key="auto_refresh_main")  # 15 minuti
+
 import orario
 ora = orario.get_orario()
 from translations_lib import get_text, TRANSLATIONS
@@ -293,7 +297,7 @@ div[data-testid="stSidebarContent"] [data-baseweb="select"] {
     # Refresh data button
     if st.button(get_text('refresh'), width='stretch', type="primary"):
         with st.spinner(get_text('updating')):
-            st.session_state.earthquake_data = data_service.fetch_earthquake_data()
+            st.session_state.earthquake_data = data_service.refresh_earthquake_data()
             st.session_state.last_data_fetch = datetime.now()
 
     # Notification toggle
@@ -459,12 +463,17 @@ st.title("🌋 " + get_text('title'))
 st.subheader(get_text('subtitle'))
 
 # Load the core earthquake catalog first; secondary feeds load when their section is opened.
-if st.session_state.earthquake_data is None or (
-    st.session_state.last_data_fetch and
-    datetime.now() - st.session_state.last_data_fetch > timedelta(minutes=15)
-):
+if st.session_state.earthquake_data is None:
     with st.spinner(get_text('updating')):
         st.session_state.earthquake_data = data_service.fetch_earthquake_data()
+        st.session_state.last_data_fetch = datetime.now()
+elif (
+    st.session_state.last_data_fetch
+    and datetime.now() - st.session_state.last_data_fetch > timedelta(minutes=14)
+):
+    # Timed and manual refreshes bypass the catalog cache.
+    with st.spinner(get_text('updating')):
+        st.session_state.earthquake_data = data_service.refresh_earthquake_data()
         st.session_state.last_data_fetch = datetime.now()
 
 if getattr(st.session_state.earthquake_data, "attrs", {}).get("data_status") == "stale":
