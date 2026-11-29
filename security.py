@@ -4,6 +4,7 @@ import logging
 import os
 from concurrent.futures import Future, ThreadPoolExecutor
 from threading import Lock
+from time import monotonic
 from uuid import UUID, uuid4
 
 import requests
@@ -12,8 +13,31 @@ _LOG = logging.getLogger(__name__)
 _DEFAULT_URL = "https://usobrbklqjwjvxesfbxk.supabase.co"
 _VISIT_EXECUTOR = ThreadPoolExecutor(max_workers=2, thread_name_prefix="visit-counter")
 _VISIT_FUTURES: dict[str, Future] = {}
+_VISIT_STARTED_AT: dict[str, float] = {}
 _VISIT_FUTURES_LOCK = Lock()
 _MAX_PENDING_VISITS = 32
+_MAX_RETAINED_VISITS = 4096
+_VISIT_RESULT_TTL_SECONDS = 12 * 60 * 60
+
+
+def _prune_visit_futures(now=None):
+    """Keep completed results for their session; evict only stale/capacity entries."""
+    now = monotonic() if now is None else now
+    for token, future in list(_VISIT_FUTURES.items()):
+        started_at = _VISIT_STARTED_AT.get(token, now)
+        if future.done() and now - started_at > _VISIT_RESULT_TTL_SECONDS:
+            _VISIT_FUTURES.pop(token, None)
+            _VISIT_STARTED_AT.pop(token, None)
+
+    while len(_VISIT_FUTURES) >= _MAX_RETAINED_VISITS:
+        completed = [
+            token for token, future in _VISIT_FUTURES.items() if future.done()
+        ]
+        if not completed:
+            break
+        oldest = min(completed, key=lambda token: _VISIT_STARTED_AT.get(token, now))
+        _VISIT_FUTURES.pop(oldest, None)
+        _VISIT_STARTED_AT.pop(oldest, None)
 
 
 def _setting(name, default=""):
@@ -48,6 +72,7 @@ def read_visit_counter():
     """Return a confirmed persistent total, or None when it is unavailable."""
     config = _config()
     if config is None:
+        _LOG.warning("Visit counter is not configured (SUPABASE_KEY missing or URL invalid)")
         return None
     url, headers = config
     try:
@@ -61,9 +86,16 @@ def read_visit_counter():
         rows = response.json()
         if isinstance(rows, list) and rows and isinstance(rows[0], dict):
             return _valid_count(rows[0].get("count"))
-    except (requests.RequestException, ValueError, TypeError):
-        # Do not log request objects, headers, response bodies or credentials.
-        _LOG.warning("Persistent visit total temporarily unavailable")
+    except requests.RequestException as exc:
+        status = getattr(getattr(exc, "response", None), "status_code", None)
+        if status is not None:
+            _LOG.warning("Persistent visit total request failed (HTTP %s)", status)
+        else:
+            _LOG.warning(
+                "Persistent visit total request failed (%s)", type(exc).__name__
+            )
+    except (ValueError, TypeError):
+        _LOG.warning("Persistent visit total returned an invalid response")
     return None
 
 
@@ -76,6 +108,7 @@ def increment_visit_counter(visit_id=None):
     token = str(UUID(str(visit_id))) if visit_id is not None else str(uuid4())
     config = _config()
     if config is None:
+        _LOG.warning("Visit counter is not configured (SUPABASE_KEY missing or URL invalid)")
         return None
     url, headers = config
     try:
@@ -87,8 +120,15 @@ def increment_visit_counter(visit_id=None):
         )
         response.raise_for_status()
         return _valid_count(response.json())
-    except (requests.RequestException, ValueError, TypeError):
-        _LOG.warning("Visit registration unavailable; persistent total unchanged by client")
+    except requests.RequestException as exc:
+        status = getattr(getattr(exc, "response", None), "status_code", None)
+        if status is not None:
+            _LOG.warning("Visit registration failed (HTTP %s)", status)
+        else:
+            _LOG.warning("Visit registration failed (%s)", type(exc).__name__)
+        return None
+    except (ValueError, TypeError):
+        _LOG.warning("Visit registration returned an invalid response")
         return None
 
 
@@ -100,15 +140,28 @@ def start_visit_counter_async(visit_id):
         return False
 
     with _VISIT_FUTURES_LOCK:
-        for pending_token, future in list(_VISIT_FUTURES.items()):
-            if future.done():
-                _VISIT_FUTURES.pop(pending_token, None)
+        _prune_visit_futures()
         if token in _VISIT_FUTURES:
             return True
-        if len(_VISIT_FUTURES) >= _MAX_PENDING_VISITS:
+        pending_count = sum(not future.done() for future in _VISIT_FUTURES.values())
+        if pending_count >= _MAX_PENDING_VISITS:
+            return False
+        if len(_VISIT_FUTURES) >= _MAX_RETAINED_VISITS:
             return False
         _VISIT_FUTURES[token] = _VISIT_EXECUTOR.submit(increment_visit_counter, token)
+        _VISIT_STARTED_AT[token] = monotonic()
     return True
+
+
+def has_visit_counter_job(visit_id):
+    """Whether this process still holds the result for a session's counter job."""
+    try:
+        token = str(UUID(str(visit_id)))
+    except (ValueError, TypeError, AttributeError):
+        return False
+    with _VISIT_FUTURES_LOCK:
+        _prune_visit_futures()
+        return token in _VISIT_FUTURES
 
 
 def poll_visit_counter(visit_id):
@@ -125,6 +178,7 @@ def poll_visit_counter(visit_id):
         if not future.done():
             return False, None
         _VISIT_FUTURES.pop(token, None)
+        _VISIT_STARTED_AT.pop(token, None)
 
     try:
         return True, _valid_count(future.result())
