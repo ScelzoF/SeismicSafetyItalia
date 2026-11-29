@@ -83,9 +83,6 @@ st.set_page_config(
     }
 )
 
-from streamlit_autorefresh import st_autorefresh
-st_autorefresh(interval=600_000, key="auto_refresh_main")  # 10 minuti
-
 import orario
 ora = orario.get_orario()
 from translations_lib import get_text, TRANSLATIONS

@@ -790,7 +790,6 @@ def _render_seismogram_widget(area: str) -> None:
             unsafe_allow_html=True,
         )
         _render_fdsn_waveform_monitor(area)
-        _render_external_network_links(area)
         return
 
     # Stazioni verificate attive aprile 2026
@@ -864,7 +863,6 @@ def _render_seismogram_widget(area: str) -> None:
     if st.button("🔄 Aggiorna link", key=f"sismo_ref_{sk}", help="Aggiorna URL sismogramma"):
         st.rerun()
     _render_fdsn_waveform_monitor(area)
-    _render_external_network_links(area)
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -1439,6 +1437,8 @@ def _render_gps_chart(gps_result: dict, area_name: str, chart_key: str = "") -> 
 def _show_vesuvio_tab(df, get_text):
     st.subheader(_gt("monitoring_vesuvio"))
     _data_freshness_badge("INGV OV · Vesuvio", ttl_min=15)
+    _render_seismogram_widget("vesuvio")
+    _render_external_network_links("vesuvio")
 
     vesuvio_data = filter_area_earthquakes(df, "vesuvio")
     # ── Fetch parallelo ────────────────────────────────────────────────────
@@ -1486,9 +1486,6 @@ def _show_vesuvio_tab(df, get_text):
             f"M {_bv_md}" if _bv_md != "NON DISPONIBILE" else _bv_md,
             help_text="Magnitudo massima registrata nel mese — Bollettino INGV OV",
         )
-
-    # ── Sismogramma live — widget completo ────────────────────────────────
-    _render_seismogram_widget("vesuvio")
 
     with st.expander(_gt("rsam_expander"), expanded=False):
         _render_rsam_widget("vesuvio")
@@ -1688,6 +1685,8 @@ def _show_vesuvio_tab(df, get_text):
 def _show_flegrei_tab(df, get_text):
     st.subheader(_gt("monitoring_flegrei"))
     _data_freshness_badge("INGV OV · Campi Flegrei", ttl_min=15)
+    _render_seismogram_widget("campi_flegrei")
+    _render_external_network_links("campi_flegrei")
 
     flegrei_data = filter_area_earthquakes(df, "campi_flegrei")
     # ── Fetch parallelo ────────────────────────────────────────────────────
@@ -1720,9 +1719,6 @@ def _show_flegrei_tab(df, get_text):
 
     # ── GOSSIP INGV OV — ultimo evento real-time ───────────────────────────
     _show_gossip_widget("campi_flegrei")
-
-    # ── Sismogramma live — widget completo ────────────────────────────────
-    _render_seismogram_widget("campi_flegrei")
 
     with st.expander(_gt("rsam_expander"), expanded=False):
         _render_rsam_widget("campi_flegrei")
@@ -2007,6 +2003,8 @@ Sistemi come **MIROVA** e **NASA FIRMS** rilevano anomalie termiche di grandi er
 def _show_ischia_tab(df, get_text):
     st.subheader("🏝️ Monitoraggio Ischia")
     _data_freshness_badge("INGV · Ischia", ttl_min=15)
+    _render_seismogram_widget("ischia")
+    _render_external_network_links("ischia")
 
     # Fetch dedicato Ischia: usa INGV area-specific con minmag=0.0 (7 giorni)
     # per catturare anche micro-sismicità non inclusa nel dataset nazionale (minmag=1.0)
@@ -2082,9 +2080,6 @@ def _show_ischia_tab(df, get_text):
         help=gps_is.get("source", "Fonte GNSS non verificata")
     )
     _render_gps_chart(gps_is, "Ischia")
-
-    # ── Sismogramma live — widget completo ────────────────────────────────
-    _render_seismogram_widget("ischia")
 
     with st.expander(_gt("rsam_expander"), expanded=False):
         _render_rsam_widget("ischia")
