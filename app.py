@@ -116,18 +116,26 @@ if 'bulletin_live_cache' not in st.session_state:
     st.session_state.bulletin_live_cache = None
 
 # === CONTATORE VISITE (best-effort, senza bloccare il rendering) ===
-from security import poll_visit_counter, start_visit_counter_async
+from security import (
+    has_visit_counter_job,
+    poll_visit_counter,
+    start_visit_counter_async,
+)
 from uuid import uuid4
 if 'visit_id' not in st.session_state:
     st.session_state.visit_id = str(uuid4())
-if 'visit_counter_started' not in st.session_state:
-    st.session_state.visit_counter_started = False
+if 'visit_counter_finished' not in st.session_state:
+    st.session_state.visit_counter_finished = False
 if 'visit_count' not in st.session_state:
     st.session_state.visit_count = None
-if not st.session_state.visit_counter_started:
-    st.session_state.visit_counter_started = True
+if (
+    not st.session_state.visit_counter_finished
+    and not has_visit_counter_job(st.session_state.visit_id)
+):
     start_visit_counter_async(st.session_state.visit_id)
 _visit_done, _visit_result = poll_visit_counter(st.session_state.visit_id)
+if _visit_done:
+    st.session_state.visit_counter_finished = True
 if _visit_result is not None:
     st.session_state.visit_count = _visit_result
 _visit_count = st.session_state.visit_count
@@ -296,7 +304,26 @@ div[data-testid="stSidebarContent"] [data-baseweb="select"] {
         on_change=utils.toggle_notifications
     )
 
-    st.caption(f"👥 Visite totali: **{_visit_label}**")
+    if not st.session_state.visit_counter_finished:
+        @st.fragment(run_every="2s")
+        def _refresh_visit_counter():
+            _done, _count = poll_visit_counter(st.session_state.visit_id)
+            if _count is not None:
+                st.session_state.visit_count = _count
+            if _done:
+                st.session_state.visit_counter_finished = True
+                st.rerun(scope="app")
+            st.caption("👥 Visite totali: aggiornamento non bloccante")
+
+        _refresh_visit_counter()
+    else:
+        _current_visit_count = st.session_state.visit_count
+        _current_visit_label = (
+            f"{_current_visit_count:,}"
+            if _current_visit_count is not None
+            else "temporaneamente non disponibili"
+        )
+        st.caption(f"👥 Visite totali: **{_current_visit_label}**")
 
     # Last update timestamp + data quality badge
     if st.session_state.last_data_fetch:
