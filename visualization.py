@@ -710,6 +710,48 @@ def _render_fdsn_waveform_monitor(area: str) -> None:
         st.caption("Nessuna richiesta waveform finché non attivi il monitoraggio.")
 
 
+_EXTERNAL_NETWORK_LINKS = {
+    "campi_flegrei": [
+        ("IESN · Rete sismica", "https://www.iesn.it/"),
+        (
+            "MeteoVesuvio · Campi Flegrei",
+            "https://meteovesuvio.altervista.org/Sismicita_3d_report_Vesuvio_Flegrei/live/Monitoraggio_Live_Flegrei_Meteovesuvio.html",
+        ),
+        ("Raspberry Shake · Mappa", "https://stationview.raspberryshake.org/"),
+    ],
+    "vesuvio": [
+        (
+            "MeteoVesuvio · Vesuvio",
+            "https://meteovesuvio.altervista.org/Sismicita_3d_report_Vesuvio_Flegrei/live/Monitoraggio_Live_Vesuvio_Meteovesuvio.html",
+        ),
+        ("Raspberry Shake · Mappa", "https://stationview.raspberryshake.org/"),
+    ],
+    "ischia": [
+        (
+            "MeteoVesuvio · Ischia",
+            "https://meteovesuvio.altervista.org/SISMOGRAMMI-met.html#CASAMICCIOLA",
+        ),
+        ("Raspberry Shake · Mappa", "https://stationview.raspberryshake.org/"),
+    ],
+}
+
+
+def _render_external_network_links(area: str) -> None:
+    """Link to the original network pages without embedding or copying data."""
+    links = _EXTERNAL_NETWORK_LINKS.get(area)
+    if not links:
+        return
+    st.markdown("#### 🌐 Altre reti")
+    st.caption(
+        "Collegamenti ai siti originali: i dati esterni non vengono copiati "
+        "né redistribuiti da questa app."
+    )
+    columns = st.columns(len(links))
+    for column, (label, url) in zip(columns, links):
+        with column:
+            st.link_button(label, url, width="stretch")
+
+
 def _render_seismogram_widget(area: str) -> None:
     """
     Widget sismogramma completo.
@@ -748,6 +790,7 @@ def _render_seismogram_widget(area: str) -> None:
             unsafe_allow_html=True,
         )
         _render_fdsn_waveform_monitor(area)
+        _render_external_network_links(area)
         return
 
     # Stazioni verificate attive aprile 2026
@@ -821,6 +864,7 @@ def _render_seismogram_widget(area: str) -> None:
     if st.button("🔄 Aggiorna link", key=f"sismo_ref_{sk}", help="Aggiorna URL sismogramma"):
         st.rerun()
     _render_fdsn_waveform_monitor(area)
+    _render_external_network_links(area)
 
 
 # ─────────────────────────────────────────────────────────────────────────────
