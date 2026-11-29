@@ -118,22 +118,25 @@ if 'alert_level_cache' not in st.session_state:
 if 'bulletin_live_cache' not in st.session_state:
     st.session_state.bulletin_live_cache = None
 
-# === CONTATORE VISITE (una sola volta per sessione) ===
-from security import read_visit_counter, increment_visit_counter
+# === CONTATORE VISITE (best-effort, senza bloccare il rendering) ===
+from security import poll_visit_counter, start_visit_counter_async
 from uuid import uuid4
-if 'visit_counted' not in st.session_state:
-    st.session_state.visit_counted = False
 if 'visit_id' not in st.session_state:
     st.session_state.visit_id = str(uuid4())
-_visit_count = None
-if not st.session_state.visit_counted:
-    _visit_count = increment_visit_counter(st.session_state.visit_id)
-    if _visit_count is not None:
-        st.session_state.visit_counted = True
-if _visit_count is None:
-    _visit_count = read_visit_counter()
+if 'visit_counter_started' not in st.session_state:
+    st.session_state.visit_counter_started = False
+if 'visit_count' not in st.session_state:
+    st.session_state.visit_count = None
+if not st.session_state.visit_counter_started:
+    st.session_state.visit_counter_started = True
+    start_visit_counter_async(st.session_state.visit_id)
+_visit_done, _visit_result = poll_visit_counter(st.session_state.visit_id)
+if _visit_result is not None:
+    st.session_state.visit_count = _visit_result
+_visit_count = st.session_state.visit_count
 _visit_label = (
     f"{_visit_count:,}" if _visit_count is not None
+    else "aggiornamento non bloccante" if not _visit_done
     else "temporaneamente non disponibili"
 )
 

@@ -2,12 +2,18 @@
 
 import logging
 import os
+from concurrent.futures import Future, ThreadPoolExecutor
+from threading import Lock
 from uuid import UUID, uuid4
 
 import requests
 
 _LOG = logging.getLogger(__name__)
 _DEFAULT_URL = "https://usobrbklqjwjvxesfbxk.supabase.co"
+_VISIT_EXECUTOR = ThreadPoolExecutor(max_workers=2, thread_name_prefix="visit-counter")
+_VISIT_FUTURES: dict[str, Future] = {}
+_VISIT_FUTURES_LOCK = Lock()
+_MAX_PENDING_VISITS = 32
 
 
 def _setting(name, default=""):
@@ -84,3 +90,44 @@ def increment_visit_counter(visit_id=None):
     except (requests.RequestException, ValueError, TypeError):
         _LOG.warning("Visit registration unavailable; persistent total unchanged by client")
         return None
+
+
+def start_visit_counter_async(visit_id):
+    """Schedule a best-effort visit update without blocking a Streamlit rerun."""
+    try:
+        token = str(UUID(str(visit_id)))
+    except (ValueError, TypeError, AttributeError):
+        return False
+
+    with _VISIT_FUTURES_LOCK:
+        for pending_token, future in list(_VISIT_FUTURES.items()):
+            if future.done():
+                _VISIT_FUTURES.pop(pending_token, None)
+        if token in _VISIT_FUTURES:
+            return True
+        if len(_VISIT_FUTURES) >= _MAX_PENDING_VISITS:
+            return False
+        _VISIT_FUTURES[token] = _VISIT_EXECUTOR.submit(increment_visit_counter, token)
+    return True
+
+
+def poll_visit_counter(visit_id):
+    """Return (done, count); never wait for the background request."""
+    try:
+        token = str(UUID(str(visit_id)))
+    except (ValueError, TypeError, AttributeError):
+        return True, None
+
+    with _VISIT_FUTURES_LOCK:
+        future = _VISIT_FUTURES.get(token)
+        if future is None:
+            return True, None
+        if not future.done():
+            return False, None
+        _VISIT_FUTURES.pop(token, None)
+
+    try:
+        return True, _valid_count(future.result())
+    except Exception:
+        _LOG.warning("Background visit counter result unavailable")
+        return True, None
