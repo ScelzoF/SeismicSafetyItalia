@@ -973,6 +973,27 @@ def _parse_ischia_bulletin_text(text: str) -> dict:
     return result
 
 
+def _fetch_area_bulletins_in_parallel() -> dict:
+    """Fetch the three independent area bulletins concurrently."""
+    fetchers = {
+        "vesuvio": _fetch_bulletin_pdf_vesuvio,
+        "ischia": _fetch_bulletin_pdf_ischia,
+        "campi_flegrei": _fetch_bulletin_pdf_cf,
+    }
+    results = {}
+    with ThreadPoolExecutor(max_workers=len(fetchers)) as executor:
+        futures = {
+            area: executor.submit(fetcher)
+            for area, fetcher in fetchers.items()
+        }
+        for area, future in futures.items():
+            try:
+                results[area] = future.result()
+            except Exception:
+                results[area] = {}
+    return results
+
+
 @st.cache_data(ttl=21600, show_spinner=False)
 def _fetch_bulletin_pdf_ischia() -> dict:
     """
@@ -1371,9 +1392,13 @@ def fetch_bulletin_values_live():
             pass
         return False
 
+    # I tre bollettini sono indipendenti: scaricarli in serie bloccava la
+    # schermata fino a circa 38 secondi nelle sessioni senza cache.
+    _area_pdfs = _fetch_area_bulletins_in_parallel()
+
     # ── PDF Vesuvio mensile (aggiornamento dati sismici/GNSS) ──
     try:
-        pdf_ves = _fetch_bulletin_pdf_vesuvio()
+        pdf_ves = _area_pdfs.get("vesuvio", {})
         if pdf_ves:
             for k in ("bulletin_date","seismic_events_month","seismic_md_max_month","gps_note"):
                 if k in pdf_ves:
@@ -1390,7 +1415,7 @@ def fetch_bulletin_values_live():
 
     # ── PDF Ischia mensile ──
     try:
-        pdf_isc = _fetch_bulletin_pdf_ischia()
+        pdf_isc = _area_pdfs.get("ischia", {})
         if pdf_isc:
             for k in ("bulletin_date","seismic_events_month","seismic_md_max_month","seismic_events_12m"):
                 if k in pdf_isc:
@@ -1407,7 +1432,7 @@ def fetch_bulletin_values_live():
 
     # 0. PDF bollettino settimanale CF — fonte primaria (dati reali da INGV OV PDF)
     try:
-        pdf_data = _fetch_bulletin_pdf_cf()
+        pdf_data = _area_pdfs.get("campi_flegrei", {})
         if pdf_data:
             if "bulletin_date" in pdf_data:
                 result["campi_flegrei"]["bulletin_date"] = pdf_data["bulletin_date"]

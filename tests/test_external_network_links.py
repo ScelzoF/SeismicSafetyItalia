@@ -1,5 +1,8 @@
+from threading import Barrier
+
 from streamlit.testing.v1 import AppTest
 
+import ingv_monitor
 import visualization
 
 
@@ -45,3 +48,30 @@ def test_meteovesuvio_links_open_the_matching_area_pages():
     assert visualization._EXTERNAL_NETWORK_LINKS["ischia"][0][1].endswith(
         "#CASAMICCIOLA"
     )
+
+
+def test_area_bulletins_are_fetched_concurrently(monkeypatch):
+    barrier = Barrier(3)
+
+    def fake_fetch(area):
+        def fetch():
+            barrier.wait(timeout=2)
+            return {"area": area}
+
+        return fetch
+
+    monkeypatch.setattr(
+        ingv_monitor, "_fetch_bulletin_pdf_vesuvio", fake_fetch("vesuvio")
+    )
+    monkeypatch.setattr(
+        ingv_monitor, "_fetch_bulletin_pdf_ischia", fake_fetch("ischia")
+    )
+    monkeypatch.setattr(
+        ingv_monitor, "_fetch_bulletin_pdf_cf", fake_fetch("campi_flegrei")
+    )
+
+    assert ingv_monitor._fetch_area_bulletins_in_parallel() == {
+        "vesuvio": {"area": "vesuvio"},
+        "ischia": {"area": "ischia"},
+        "campi_flegrei": {"area": "campi_flegrei"},
+    }
