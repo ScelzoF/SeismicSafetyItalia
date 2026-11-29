@@ -610,12 +610,13 @@ def _render_fdsn_waveform_fragment(area: str) -> None:
     from waveform_service import AREA_STATIONS, fetch_area_waveforms, next_window_end_utc
 
     station_codes = AREA_STATIONS[area]
-    result = fetch_area_waveforms(area, next_window_end_utc())
+    with st.spinner("Carico le ultime tracce INGV..."):
+        result = fetch_area_waveforms(area, next_window_end_utc())
     station_data = result.get("stations", {})
     now = datetime.now().astimezone()
     available = []
     st.caption(
-        "Finestra richiesta: 3 minuti · il ritardo è indicato per stazione; "
+        "Finestra richiesta: 10 minuti · il ritardo è indicato per stazione; "
         "INGV può restituire dati parziali."
     )
     columns = st.columns(len(station_codes))

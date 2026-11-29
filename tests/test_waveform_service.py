@@ -46,22 +46,27 @@ def test_area_waveform_lists_are_local_and_bounded():
     assert all(len(stations) == 3 for stations in service.AREA_STATIONS.values())
 
 
-def test_multi_station_response_is_decoded_and_missing_stations_are_explicit(monkeypatch):
+def test_station_requests_are_decoded_in_parallel_and_missing_data_is_explicit(monkeypatch):
     end = "2026-11-29T15:43:00Z"
     payload = _mini_seed_payload("CSOB", "2026-11-29T15:41:00Z")
     calls = []
 
     def get(url, params, timeout):
         calls.append((url, params, timeout))
-        return FakeResponse(content=payload)
+        return (
+            FakeResponse(content=payload)
+            if params["sta"] == "CSOB"
+            else FakeResponse(status_code=204)
+        )
 
     monkeypatch.setattr(service.requests, "get", get)
     result = service.fetch_area_waveforms.__wrapped__("campi_flegrei", end)
 
-    assert calls[0][1]["sta"] == "CSFT,CSOB,CPIS"
-    assert calls[0][1]["net"] == "IV"
-    assert calls[0][1]["cha"] == "HHZ"
-    assert calls[0][2] == service.REQUEST_TIMEOUT
+    assert {call[1]["sta"] for call in calls} == {"CSFT", "CSOB", "CPIS"}
+    assert all(call[1]["net"] == "IV" for call in calls)
+    assert all(call[1]["cha"] == "HHZ" for call in calls)
+    assert all(call[1]["starttime"] == "2026-11-29T15:33:00Z" for call in calls)
+    assert all(call[2] == service.REQUEST_TIMEOUT for call in calls)
     assert result["stations"]["CSOB"]["status"] == "ok"
     assert result["stations"]["CSOB"]["sample_count"] == 1000
     assert result["stations"]["CSOB"]["sample_rate"] == 100.0
@@ -84,6 +89,10 @@ def test_no_data_response_does_not_claim_zero_seismic_activity(monkeypatch):
 
     assert set(result["stations"]) == {"IPSM", "IBRN", "IOCA"}
     assert {item["status"] for item in result["stations"].values()} == {"no_data"}
+
+
+def test_waveform_window_is_ten_minutes_to_improve_station_coverage():
+    assert service.WINDOW_SECONDS == 600
 
 
 def test_area_live_panels_are_lazy_and_only_fetch_when_activated(monkeypatch):
