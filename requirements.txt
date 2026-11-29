@@ -24,3 +24,4 @@ geopy
 pydeck
 pillow
 branca
+pymseed[numpy]>=1.1,<2

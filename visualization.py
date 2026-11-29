@@ -603,6 +603,112 @@ def _show_gossip_widget(area: str):
         pass
 
 
+def _render_fdsn_waveform_fragment(area: str) -> None:
+    """Render cached, minute-updated INGV IV traces for one selected area."""
+    from plotly.subplots import make_subplots
+
+    from waveform_service import AREA_STATIONS, fetch_area_waveforms, next_window_end_utc
+
+    station_codes = AREA_STATIONS[area]
+    result = fetch_area_waveforms(area, next_window_end_utc())
+    station_data = result.get("stations", {})
+    now = datetime.now().astimezone()
+    available = []
+    st.caption(
+        "Finestra richiesta: 3 minuti · il ritardo è indicato per stazione; "
+        "INGV può restituire dati parziali."
+    )
+    columns = st.columns(len(station_codes))
+
+    for column, station in zip(columns, station_codes):
+        item = station_data.get(station, {"status": "unavailable"})
+        with column:
+            if item.get("status") == "ok":
+                last_sample = datetime.fromisoformat(item["last_sample_utc"])
+                if last_sample.tzinfo is None:
+                    last_sample = last_sample.replace(tzinfo=now.tzinfo)
+                lag = max(0.0, (now - last_sample.astimezone(now.tzinfo)).total_seconds())
+                lag_label = f"{lag:.0f} s fa" if lag < 120 else f"{lag / 60:.1f} min fa"
+                st.metric(f"IV.{station} · ultimo campione", lag_label)
+                st.caption(
+                    f"RMS {item['rms_window_seconds']:.1f} s: "
+                    f"{item['rms_10s_counts']:.1f} conteggi · "
+                    f"{item['sample_rate']:.0f} Hz"
+                )
+                available.append((station, item))
+            elif item.get("status") == "no_data":
+                st.metric(f"IV.{station}", "Dato non restituito")
+            else:
+                st.metric(f"IV.{station}", "Non disponibile")
+
+    if available:
+        figure = make_subplots(
+            rows=len(available),
+            cols=1,
+            shared_xaxes=True,
+            vertical_spacing=0.06,
+            subplot_titles=[f"IV.{station} · HHZ" for station, _ in available],
+        )
+        for row, (station, item) in enumerate(available, start=1):
+            figure.add_trace(
+                go.Scatter(
+                    x=item["x_seconds"],
+                    y=item["samples"],
+                    mode="lines",
+                    line={"width": 0.8},
+                    name=f"IV.{station}",
+                ),
+                row=row,
+                col=1,
+            )
+            figure.update_yaxes(title_text="Conteggi", row=row, col=1)
+        figure.update_xaxes(
+            title_text="Secondi rispetto all’ultimo campione",
+            row=len(available),
+            col=1,
+        )
+        figure.update_layout(
+            height=max(260, 155 * len(available)),
+            showlegend=False,
+            margin={"l": 12, "r": 12, "t": 45, "b": 10},
+            hovermode="x unified",
+        )
+        st.plotly_chart(
+            figure,
+            width="stretch",
+            key=f"fdsn_waveform_plot_{area}",
+        )
+    else:
+        st.info("INGV non ha restituito tracce in questa finestra. Non significa assenza di terremoti.")
+
+    st.caption(
+        "Dati: [rete INGV IV](https://terremoti.ingv.it/instruments/network/IV) · "
+        "FDSN DataSelect. Ampiezza in conteggi grezzi, non convertita in movimento "
+        "del suolo; supporto visivo, non allerta né previsione."
+    )
+
+
+def _render_fdsn_waveform_monitor(area: str) -> None:
+    """Show the additional multi-station traces only when explicitly opened."""
+    from waveform_service import AREA_STATIONS
+
+    if area not in AREA_STATIONS:
+        return
+    active = st.toggle(
+        "Attiva waveform INGV quasi-live · aggiorna ogni 60 s",
+        value=False,
+        key=f"fdsn_waveform_toggle_{area}",
+    )
+    if active:
+        @st.fragment(run_every="60s")
+        def _refresh_live_waveforms(area_key: str) -> None:
+            _render_fdsn_waveform_fragment(area_key)
+
+        _refresh_live_waveforms(area)
+    else:
+        st.caption("Nessuna richiesta waveform finché non attivi il monitoraggio.")
+
+
 def _render_seismogram_widget(area: str) -> None:
     """
     Widget sismogramma completo.
@@ -624,9 +730,9 @@ def _render_seismogram_widget(area: str) -> None:
             f"<p style='margin:0 0 6px 0;font-size:13px;font-weight:700;color:{_s_txt};'>"
             f"📡 Rete sismica Ischia — INGV OV</p>"
             f"<p style='margin:0 0 10px 0;font-size:12px;color:{_s_txt};opacity:0.85;'>"
-            f"I sismogrammi live delle stazioni di Ischia (IOCA, IALD ecc.) non sono "
-            f"al momento disponibili su portale2.ov.ingv.it. "
-            f"Consulta la pagina ufficiale di monitoraggio INGV OV per i dati aggiornati.</p>"
+            f"Il portale OV non offre un embed diretto dei waveform di Ischia. "
+            f"Qui sotto puoi aprire le tracce recenti della rete nazionale INGV IV; "
+            f"per il quadro ufficiale consulta la pagina INGV OV.</p>"
             f"<a href='https://www.ov.ingv.it/index.php/ischia-stato-attuale' target='_blank' "
             f"style='background:{_s_lnk};color:#fff;text-decoration:none;"
             f"padding:8px 16px;border-radius:6px;font-size:13px;font-weight:700;'>"
@@ -640,6 +746,7 @@ def _render_seismogram_widget(area: str) -> None:
             f"</div>",
             unsafe_allow_html=True,
         )
+        _render_fdsn_waveform_monitor(area)
         return
 
     # Stazioni verificate attive aprile 2026
@@ -712,6 +819,7 @@ def _render_seismogram_widget(area: str) -> None:
     )
     if st.button("🔄 Aggiorna link", key=f"sismo_ref_{sk}", help="Aggiorna URL sismogramma"):
         st.rerun()
+    _render_fdsn_waveform_monitor(area)
 
 
 # ─────────────────────────────────────────────────────────────────────────────
