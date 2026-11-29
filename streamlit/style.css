@@ -189,8 +189,8 @@ h4 { font-weight: 500 !important; color: #457b9d !important; }
         width: 100% !important;
         padding: 10px 12px !important;
     }
-    /* Iframe mappe/sismogrammi */
-    iframe { min-height: 260px !important; }
+    /* Iframe di contenuto; non espandere componenti invisibili come il timer. */
+    [data-testid="stIFrame"] iframe { min-height: 260px !important; }
     /* Expander testo più leggibile */
     [data-testid="stExpander"] summary { font-size: 0.85rem !important; }
     /* Alert compact */

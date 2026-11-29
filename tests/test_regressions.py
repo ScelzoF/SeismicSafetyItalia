@@ -146,6 +146,12 @@ def test_explicit_catalog_refresh_bypasses_cache(monkeypatch):
     assert not refreshed.empty
 
 
+def test_mobile_iframe_min_height_excludes_zero_height_components():
+    css = (ROOT / "streamlit" / "style.css").read_text()
+    assert "\n    iframe { min-height: 260px !important; }" not in css
+    assert '[data-testid="stIFrame"] iframe { min-height: 260px !important; }' in css
+
+
 def test_risk_banner_does_not_claim_an_official_alert():
     tree = ast.parse((ROOT / "visualization.py").read_text())
     fn = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "_show_risk_banner")
