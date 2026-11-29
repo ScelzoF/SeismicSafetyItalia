@@ -562,6 +562,12 @@ def fetch_earthquake_data():
     return pd.DataFrame()
 
 
+def refresh_earthquake_data():
+    """Bypass the 15-minute catalog cache for an explicit user refresh."""
+    fetch_earthquake_data.clear()
+    return fetch_earthquake_data()
+
+
 def filter_area_earthquakes(df, area_name):
     if df is None or df.empty:
         return pd.DataFrame()

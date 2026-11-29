@@ -518,7 +518,7 @@ def show_monitoring_page(earthquake_data, get_text):
 # TAB ITALIA
 # ═══════════════════════════════════════════════════════════════════════════
 
-def _show_gossip_widget(area: str):
+def _render_gossip_widget_content(area: str):
     """
     Mostra gli eventi sismici degli ultimi 7 giorni via INGV FDSNWS
     (stesso database di GOSSIP OV, risposta testo — circa 2-10 kB).
@@ -601,6 +601,16 @@ def _show_gossip_widget(area: str):
                 )
     except Exception:
         pass
+
+
+@st.fragment(run_every="60s")
+def _gossip_live_fragment(area: str) -> None:
+    _render_gossip_widget_content(area)
+
+
+def _show_gossip_widget(area: str) -> None:
+    """Refresh the selected area's recent INGV events without rerunning the page."""
+    _gossip_live_fragment(area)
 
 
 def _render_fdsn_waveform_fragment(area: str) -> None:
